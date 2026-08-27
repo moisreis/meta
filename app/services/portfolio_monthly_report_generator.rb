@@ -364,26 +364,24 @@ end
   #   * +:portfolio_maximum+     [Float, nil]
   #   * +:compliant+             [Boolean]
   def collect_portfolio_normative_data
-    # Calcula a alocação real por artigo (mesma lógica de collect_investment_policy_data)
-    active_fi_ids = (@performance_data[:performances] || [])
-                      .select { |p| p.earnings.to_f != 0 || p.initial_balance.to_f > 0 }
-                      .map(&:fund_investment_id)
-                      .to_set
+    # Alocação real calculada a partir do valor de mercado no fim do período —
+    # fundos totalmente resgatados ficam com peso 0 e aplicações realizadas
+    # dentro do mês entram no cálculo.
+    value_by_fi = {}
+    @portfolio.fund_investments.includes(:applications, :redemptions).each do |fi|
+      value_by_fi[fi.id] = fi.current_market_value_on(@reference_date).to_f
+    end
 
-    perf_by_fi = (@performance_data[:performances] || [])
-                   .each_with_object({}) { |p, h| h[p.fund_investment_id] = p }
-
-    total_initial = perf_by_fi.values.sum { |p| p.initial_balance.to_f }
+    total_value = value_by_fi.values.sum
 
     alloc_by_article = Hash.new(0.0)
     @portfolio.fund_investments
               .includes(investment_fund: { investment_fund_articles: :normative_article })
-              .select { |fi| active_fi_ids.include?(fi.id) }
               .each do |fi|
-      perf = perf_by_fi[fi.id]
-      next unless perf && perf.initial_balance.to_f > 0
+      value = value_by_fi[fi.id] || 0.0
+      next unless value > 0 && total_value > 0
 
-      weight = total_initial > 0 ? (perf.initial_balance.to_f / total_initial * 100) : 0.0
+      weight = value / total_value * 100
 
       fi.investment_fund.investment_fund_articles.each do |ifa|
         next unless ifa.normative_article
@@ -404,7 +402,7 @@ end
       prt_min   = pna.minimum_target&.to_f
       prt_max   = pna.maximum_target&.to_f
 
-      # Alocação real calculada a partir do initial_balance das performances
+      # Alocação real calculada a partir do valor de mercado no fim do período
       carteira_atual = alloc_by_article[art.id].round(4)
 
       deviation = (prt_bench && art_bench) ? (prt_bench - art_bench).round(4) : nil
@@ -846,28 +844,24 @@ end
   #   * +:maximo+          [Float]   maximum allocation (%)
   #   * +:compliant+       [Boolean]
   def collect_investment_policy_data
-    active_fi_ids = (@performance_data[:performances] || [])
-                      .select { |p| p.earnings.to_f != 0 || p.initial_balance.to_f > 0 }
-                      .map(&:fund_investment_id)
-                      .to_set
-    # Use initial_balance from performance records as the basis —
-    # percentage_allocation reflects end-of-period state and will be
-    # zero for fully-redeemed funds that were active during the period.
-    perf_by_fi = (@performance_data[:performances] || [])
-                   .each_with_object({}) { |p, h| h[p.fund_investment_id] = p }
+    # Alocação real calculada a partir do valor de mercado no fim do período —
+    # fundos totalmente resgatados ficam com peso 0 e aplicações realizadas
+    # dentro do mês entram no cálculo.
+    value_by_fi = {}
+    @portfolio.fund_investments.includes(:applications, :redemptions).each do |fi|
+      value_by_fi[fi.id] = fi.current_market_value_on(@reference_date).to_f
+    end
 
-    total_initial = perf_by_fi.values.sum { |p| p.initial_balance.to_f }
+    total_value = value_by_fi.values.sum
 
     alloc_by_article = Hash.new(0.0)
     @portfolio.fund_investments
               .includes(investment_fund: { investment_fund_articles: :normative_article })
-              .select { |fi| active_fi_ids.include?(fi.id) }
               .each do |fi|
-      perf = perf_by_fi[fi.id]
-      next unless perf && perf.initial_balance.to_f > 0
+      value = value_by_fi[fi.id] || 0.0
+      next unless value > 0 && total_value > 0
 
-      # Derive allocation from initial_balance proportion
-      weight = total_initial > 0 ? (perf.initial_balance.to_f / total_initial * 100) : 0.0
+      weight = value / total_value * 100
 
       fi.investment_fund.investment_fund_articles.each do |ifa|
         next unless ifa.normative_article
