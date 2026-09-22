@@ -1288,7 +1288,7 @@ end
         ]
       end
 
-      fund_rows << ['Total', fmt_cur(total_earn), fmt_cur(total_move), fmt_cur(total_final), '']
+      fund_rows << ['Total', fmt_cur(total_earn), fmt_cur(total_move), fmt_cur(data[:performance][:total_value]), '']
 
       draw_section(title: 'Carteira de Investimentos', info: month_year_label, border: true, spacing: 20) do
         styled_table(fund_rows, col_widths: [265, 65, 65, 90, 30], last_row_bold: false)
